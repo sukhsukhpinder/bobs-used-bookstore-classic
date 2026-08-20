@@ -1,9 +1,7 @@
-﻿using Bookstore.Domain;
+using Bookstore.Domain;
 using Bookstore.Domain.Books;
-using System;
-using System.Collections;
+using Microsoft.EntityFrameworkCore;
 using System.Collections.Generic;
-using System.Data.Entity;
 using System.Linq;
 using System.Threading.Tasks;
 
@@ -21,10 +19,10 @@ namespace Bookstore.Data.Repositories
         async Task<Book> IBookRepository.GetAsync(int id)
         {
             return await dbContext.Book
-                .Include("Genre")
-                .Include("Publisher")
-                .Include("BookType")
-                .Include("Condition")
+                .Include(x => x.Genre)
+                .Include(x => x.Publisher)
+                .Include(x => x.BookType)
+                .Include(x => x.Condition)
                 .SingleAsync(x => x.Id == id);
         }
 
@@ -91,24 +89,21 @@ namespace Bookstore.Data.Repositories
                                          x.BookType.Text.Contains(searchString) ||
                                          x.ISBN.Contains(searchString) ||
                                          x.Publisher.Text.Contains(searchString));
-            };
+            }
 
             switch (sortBy)
             {
                 case "Name":
                     query = query.OrderBy(x => x.Name);
                     break;
-
                 case "PriceAsc":
                     query = query.OrderBy(x => x.Price);
                     break;
-
                 case "PriceDesc":
                     query = query.OrderByDescending(x => x.Price);
                     break;
-
                 default:
-                    query.OrderBy(x => x.Name);
+                    query = query.OrderBy(x => x.Name);
                     break;
             }
 
@@ -121,7 +116,7 @@ namespace Bookstore.Data.Repositories
 
         async Task IBookRepository.AddAsync(Book book)
         {
-            await Task.Run(() => dbContext.Book.Add(book));
+            await dbContext.Book.AddAsync(book);
         }
 
         async Task IBookRepository.UpdateAsync(Book book)
@@ -143,14 +138,16 @@ namespace Bookstore.Data.Repositories
 
         async Task<BookStatistics> IBookRepository.GetStatisticsAsync()
         {
-            return await dbContext.Book
-                .GroupBy(x => 1)
-                .Select(x => new BookStatistics
-                {
-                    LowStock = x.Count(y => y.Quantity > 0 && y.Quantity < Book.LowBookThreshold),
-                    OutOfStock = x.Count(y => y.Quantity == 0),
-                    StockTotal = x.Count()
-                }).SingleOrDefaultAsync();
+            var lowStock = await dbContext.Book.CountAsync(y => y.Quantity > 0 && y.Quantity < Book.LowBookThreshold);
+            var outOfStock = await dbContext.Book.CountAsync(y => y.Quantity == 0);
+            var total = await dbContext.Book.CountAsync();
+
+            return new BookStatistics
+            {
+                LowStock = lowStock,
+                OutOfStock = outOfStock,
+                StockTotal = total
+            };
         }
     }
 }

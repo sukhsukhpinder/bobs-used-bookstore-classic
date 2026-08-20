@@ -1,6 +1,6 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
-using System.Configuration;
+using Microsoft.Extensions.Configuration;
 
 namespace BobsBookstoreClassic.Data
 {
@@ -13,22 +13,33 @@ namespace BobsBookstoreClassic.Data
         private readonly Dictionary<string, string> _appSettings = new Dictionary<string, string>();
         private readonly Dictionary<string, string> _connectionStrings = new Dictionary<string, string>();
 
-        private BookstoreConfiguration()
-        {
-            foreach (string key in ConfigurationManager.AppSettings)
-            {
-                _appSettings[key] = ConfigurationManager.AppSettings[key];
+        private BookstoreConfiguration() { }
 
-                if (Environment.GetEnvironmentVariable(key) != null)
+        /// <summary>
+        /// Initializes BookstoreConfiguration from the ASP.NET Core IConfiguration.
+        /// Call this once at startup (before services are built) passing builder.Configuration.
+        /// </summary>
+        public static void Initialize(IConfiguration configuration)
+        {
+            // Load AppSettings section
+            var appSection = configuration.GetSection("AppSettings");
+            foreach (var item in appSection.GetChildren())
+            {
+                Instance._appSettings[item.Key] = item.Value ?? string.Empty;
+
+                // Allow environment variable overrides using the same key
+                var envVal = Environment.GetEnvironmentVariable(item.Key);
+                if (envVal != null)
                 {
-                    _appSettings[key] = Environment.GetEnvironmentVariable(key);
+                    Instance._appSettings[item.Key] = envVal;
                 }
             }
 
-            foreach (ConnectionStringSettings connectionStringSettings in ConfigurationManager.ConnectionStrings)
+            // Load ConnectionStrings section
+            var connSection = configuration.GetSection("ConnectionStrings");
+            foreach (var item in connSection.GetChildren())
             {
-                _connectionStrings[connectionStringSettings.Name] = connectionStringSettings.ConnectionString;
-
+                Instance._connectionStrings[item.Key] = item.Value ?? string.Empty;
             }
         }
 
@@ -39,13 +50,14 @@ namespace BobsBookstoreClassic.Data
 
         public static string GetSetting(string key)
         {
-            return Instance._appSettings[key];
+            if (Instance._appSettings.TryGetValue(key, out var value))
+                return value;
+            return string.Empty;
         }
 
         public static T GetSetting<T>(string key)
         {
-            var value = Instance._appSettings[key];
-
+            var value = GetSetting(key);
             return (T)Convert.ChangeType(value, typeof(T));
         }
 
@@ -56,8 +68,9 @@ namespace BobsBookstoreClassic.Data
 
         public static string GetConnectionString(string key)
         {
-            return Instance._connectionStrings[key];
+            if (Instance._connectionStrings.TryGetValue(key, out var value))
+                return value;
+            return string.Empty;
         }
-
     }
 }
