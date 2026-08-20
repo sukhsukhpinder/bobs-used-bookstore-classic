@@ -1,9 +1,9 @@
-﻿using Bookstore.Domain;
+using Bookstore.Domain;
 using Bookstore.Domain.Books;
 using Bookstore.Domain.Orders;
+using Microsoft.EntityFrameworkCore;
 using System;
 using System.Collections.Generic;
-using System.Data.Entity;
 using System.Linq;
 using System.Threading.Tasks;
 
@@ -20,7 +20,7 @@ namespace Bookstore.Data.Repositories
 
         async Task IOrderRepository.AddAsync(Order order)
         {
-            await Task.Run(() => dbContext.Order.Add(order));
+            await dbContext.Order.AddAsync(order);
         }
 
         async Task<Order> IOrderRepository.GetAsync(int id)
@@ -29,11 +29,17 @@ namespace Bookstore.Data.Repositories
                 .Include(x => x.Customer)
                 .Include(x => x.Address)
                 .Include(x => x.OrderItems)
-                .Include(x => x.OrderItems.Select(y => y.Book))
-                .Include(x => x.OrderItems.Select(y => y.Book.BookType))
-                .Include(x => x.OrderItems.Select(y => y.Book.Condition))
-                .Include(x => x.OrderItems.Select(y => y.Book.Genre))
-                .Include(x => x.OrderItems.Select(y => y.Book.Publisher))
+                    .ThenInclude(y => y.Book)
+                        .ThenInclude(b => b.BookType)
+                .Include(x => x.OrderItems)
+                    .ThenInclude(y => y.Book)
+                        .ThenInclude(b => b.Condition)
+                .Include(x => x.OrderItems)
+                    .ThenInclude(y => y.Book)
+                        .ThenInclude(b => b.Genre)
+                .Include(x => x.OrderItems)
+                    .ThenInclude(y => y.Book)
+                        .ThenInclude(b => b.Publisher)
                 .SingleOrDefaultAsync(x => x.Id == id);
         }
 
@@ -56,15 +62,18 @@ namespace Bookstore.Data.Repositories
         {
             var startOfMonth = DateTime.UtcNow.StartOfMonth();
 
-            return await dbContext.Order
-                .GroupBy(x => 1)
-                .Select(x => new OrderStatistics
-                {
-                    PendingOrders = x.Count(y => y.OrderStatus == OrderStatus.Pending),
-                    PastDueOrders = x.Count(y => y.OrderStatus == OrderStatus.Ordered && y.DeliveryDate < DateTime.UtcNow),
-                    OrdersThisMonth = x.Count(y => y.CreatedOn >= startOfMonth),
-                    OrdersTotal = x.Count()
-                }).SingleOrDefaultAsync();
+            var pendingOrders = await dbContext.Order.CountAsync(y => y.OrderStatus == OrderStatus.Pending);
+            var pastDueOrders = await dbContext.Order.CountAsync(y => y.OrderStatus == OrderStatus.Ordered && y.DeliveryDate < DateTime.UtcNow);
+            var ordersThisMonth = await dbContext.Order.CountAsync(y => y.CreatedOn >= startOfMonth);
+            var ordersTotal = await dbContext.Order.CountAsync();
+
+            return new OrderStatistics
+            {
+                PendingOrders = pendingOrders,
+                PastDueOrders = pastDueOrders,
+                OrdersThisMonth = ordersThisMonth,
+                OrdersTotal = ordersTotal
+            };
         }
 
         async Task<IPaginatedList<Order>> IOrderRepository.ListAsync(OrderFilters filters, int pageIndex, int pageSize)
@@ -84,13 +93,13 @@ namespace Bookstore.Data.Repositories
             if (filters.OrderDateToFilter.HasValue)
             {
                 var filterData = filters.OrderDateToFilter.Value.OneSecondToMidnight();
-                query = query.Where(x => x.CreatedOn < filterData );
+                query = query.Where(x => x.CreatedOn < filterData);
             }
 
             query = query
                 .Include(x => x.Customer)
                 .Include(x => x.OrderItems)
-                .Include(x => x.OrderItems.Select(y => y.Book));
+                    .ThenInclude(y => y.Book);
 
             var result = new PaginatedList<Order>(query, pageIndex, pageSize);
 
@@ -103,7 +112,7 @@ namespace Bookstore.Data.Repositories
         {
             return await dbContext.Order
                 .Include(x => x.OrderItems)
-                .Include(x => x.OrderItems.Select(y => y.Book))
+                    .ThenInclude(y => y.Book)
                 .Where(x => x.Customer.Sub == sub)
                 .ToListAsync();
         }

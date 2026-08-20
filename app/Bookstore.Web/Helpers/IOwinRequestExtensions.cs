@@ -1,12 +1,3 @@
-﻿using Microsoft.Owin;
-
-namespace Bookstore.Web.Helpers
-{
-    public static class OwinRequestExtensions
-    {
-        public static string GetReturnUrl(this IOwinRequest request)
-        {
-            return $"{request.Scheme}://{request.Host}/signin-oidc";
-        }
-    }
-}
+// This file is intentionally empty.
+// The OWIN IOwinRequest extension methods are no longer needed in ASP.NET Core.
+// Redirect URI handling is done directly in AuthenticationSetup.cs.

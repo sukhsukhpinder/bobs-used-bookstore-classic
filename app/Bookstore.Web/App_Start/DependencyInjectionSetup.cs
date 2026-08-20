@@ -1,11 +1,5 @@
-﻿using System.IO;
-using System.Reflection;
-using System.Web;
-using System.Web.Mvc;
 using Amazon.Rekognition;
 using Amazon.S3;
-using Autofac;
-using Autofac.Integration.Mvc;
 using BobsBookstoreClassic.Data;
 using Bookstore.Data;
 using Bookstore.Data.FileServices;
@@ -21,74 +15,76 @@ using Bookstore.Domain.Offers;
 using Bookstore.Domain.Orders;
 using Bookstore.Domain.ReferenceData;
 using Bookstore.Web.Helpers;
-using Owin;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using System.IO;
+using System.Reflection;
 
 namespace Bookstore.Web
 {
     public static class DependencyInjectionSetup
     {
-        public static void ConfigureDependencyInjection(IAppBuilder app)
+        public static void RegisterServices(IServiceCollection services, IConfiguration configuration)
         {
-            var builder = new ContainerBuilder();
+            // Register domain services
+            services.AddTransient<IBookService, BookService>();
+            services.AddTransient<IOrderService, OrderService>();
+            services.AddTransient<IReferenceDataService, ReferenceDataService>();
+            services.AddTransient<IOfferService, OfferService>();
+            services.AddTransient<ICustomerService, CustomerService>();
+            services.AddTransient<IAddressService, AddressService>();
+            services.AddTransient<IShoppingCartService, ShoppingCartService>();
+            services.AddTransient<IImageResizeService, ImageResizeService>();
 
-            builder.RegisterControllers(typeof(MvcApplication).Assembly);
+            // Register repositories
+            services.AddTransient<ICustomerRepository, CustomerRepository>();
+            services.AddTransient<IAddressRepository, AddressRepository>();
+            services.AddTransient<IBookRepository, BookRepository>();
+            services.AddTransient<IOfferRepository, OfferRepository>();
+            services.AddTransient<IShoppingCartRepository, ShoppingCartRepository>();
+            services.AddTransient<IOrderRepository, OrderRepository>();
+            services.AddTransient<IReferenceDataRepository, ReferenceDataRepository>();
 
-            builder.RegisterType<BookService>().As<IBookService>();
-            builder.RegisterType<OrderService>().As<IOrderService>();
-            builder.RegisterType<ReferenceDataService>().As<IReferenceDataService>();
-            builder.RegisterType<OfferService>().As<IOfferService>();
-            builder.RegisterType<CustomerService>().As<ICustomerService>();
-            builder.RegisterType<AddressService>().As<IAddressService>();
-            builder.RegisterType<ShoppingCartService>().As<IShoppingCartService>();
-            builder.RegisterType<ImageResizeService>().As<IImageResizeService>();
+            // Register PaginatedList as open generic
+            services.AddTransient(typeof(IPaginatedList<>), typeof(PaginatedList<>));
 
+            // Register DbContext (scoped per request)
             var connectionString = BookstoreConfiguration.GetConnectionString("BookstoreDatabaseConnection");
-            builder.RegisterType<ApplicationDbContext>().WithParameter("connectionString", connectionString).InstancePerRequest();
+            services.AddDbContext<ApplicationDbContext>(options =>
+                options.UseSqlServer(connectionString));
 
-            builder.RegisterType<CustomerRepository>().As<ICustomerRepository>();
-            builder.RegisterType<AddressRepository>().As<IAddressRepository>();
-            builder.RegisterType<BookRepository>().As<IBookRepository>();
-            builder.RegisterType<OfferRepository>().As<IOfferRepository>();
-            builder.RegisterType<ShoppingCartRepository>().As<IShoppingCartRepository>();
-            builder.RegisterType<OrderRepository>().As<IOrderRepository>();
-            builder.RegisterType<ReferenceDataRepository>().As<IReferenceDataRepository>();
-
-            builder.RegisterGeneric(typeof(PaginatedList<>)).As(typeof(IPaginatedList<>)).InstancePerLifetimeScope();
-
+            // File service
             if (BookstoreConfiguration.GetSetting("Services/FileService") == "aws")
             {
-                builder.RegisterType<AmazonS3Client>().As<IAmazonS3>();
-                builder.RegisterType<S3FileService>().As<IFileService>();
+                services.AddTransient<IAmazonS3, AmazonS3Client>();
+                services.AddTransient<IFileService, S3FileService>();
             }
             else
             {
-                var webRootPath = HttpRuntime.AppDomainAppVirtualPath != null ?
-                    Path.Combine(HttpRuntime.AppDomainAppPath, "Content") :
-                    Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
-
-                builder.RegisterInstance(new LocalFileService(webRootPath)).As<IFileService>();
+                // Use the wwwroot/Content directory for local file storage
+                var webRootPath = Path.Combine(
+                    Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location) ?? string.Empty,
+                    "wwwroot", "Content");
+                services.AddSingleton<IFileService>(new LocalFileService(webRootPath));
             }
 
+            // Image validation service
             if (BookstoreConfiguration.GetSetting("Services/ImageValidationService") == "aws")
             {
-                builder.RegisterType<AmazonRekognitionClient>().As<IAmazonRekognition>();
-                builder.RegisterType<RekognitionImageValidationService>().As<IImageValidationService>();
+                services.AddTransient<IAmazonRekognition, AmazonRekognitionClient>();
+                services.AddTransient<IImageValidationService, RekognitionImageValidationService>();
             }
             else
             {
-                builder.RegisterType<LocalImageValidationService>().As<IImageValidationService>();
+                services.AddTransient<IImageValidationService, LocalImageValidationService>();
             }
 
+            // Local auth middleware is registered as scoped (IMiddleware) so it can inject scoped services
             if (BookstoreConfiguration.GetSetting("Services/Authentication") != "aws")
             {
-                builder.RegisterType<LocalAuthenticationMiddleware>();
+                services.AddScoped<LocalAuthenticationMiddleware>();
             }
-
-            var container = builder.Build();
-
-            DependencyResolver.SetResolver(new AutofacDependencyResolver(container));
-
-            app.UseAutofacMiddleware(container);
         }
     }
 }

@@ -1,10 +1,9 @@
-﻿using Amazon.Auth.AccessControlPolicy;
 using Bookstore.Domain;
 using Bookstore.Domain.Offers;
 using Bookstore.Domain.Orders;
+using Microsoft.EntityFrameworkCore;
 using System;
 using System.Collections.Generic;
-using System.Data.Entity;
 using System.Linq;
 using System.Threading.Tasks;
 
@@ -23,19 +22,21 @@ namespace Bookstore.Data.Repositories
         {
             var startOfMonth = DateTime.UtcNow.StartOfMonth();
 
-            return await dbContext.Offer
-                .GroupBy(x => 1)
-                .Select(x => new OfferStatistics
-                {
-                    PendingOffers = x.Count(y => y.OfferStatus == OfferStatus.PendingApproval),
-                    OffersThisMonth = x.Count(y => y.CreatedOn >= startOfMonth),
-                    OffersTotal = x.Count()
-                }).SingleOrDefaultAsync();
+            var pending = await dbContext.Offer.CountAsync(y => y.OfferStatus == OfferStatus.PendingApproval);
+            var thisMonth = await dbContext.Offer.CountAsync(y => y.CreatedOn >= startOfMonth);
+            var total = await dbContext.Offer.CountAsync();
+
+            return new OfferStatistics
+            {
+                PendingOffers = pending,
+                OffersThisMonth = thisMonth,
+                OffersTotal = total
+            };
         }
 
         async Task IOfferRepository.AddAsync(Offer offer)
         {
-            await Task.Run(() => dbContext.Offer.Add(offer));
+            await dbContext.Offer.AddAsync(offer);
         }
 
         Task<Offer> IOfferRepository.GetAsync(int id)
@@ -72,11 +73,10 @@ namespace Bookstore.Data.Repositories
                 query = query.Where(x => x.OfferStatus == filters.OfferStatus);
             }
 
-            query = query.Include(x => x.Customer)
+            query = query
+                .Include(x => x.Customer)
                 .Include(x => x.Condition)
                 .Include(x => x.Genre);
-         
-                
 
             var result = new PaginatedList<Offer>(query, pageIndex, pageSize);
 
